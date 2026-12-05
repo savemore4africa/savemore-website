@@ -585,6 +585,10 @@ PIN (in addition to your password) every time you log in.
 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
 <span>Member Activity</span>
 </button>
+<button type="button" class="menu-item" role="menuitem" data-svc="buymore spot trading activity investors" onclick="adminMenuGo('sectionTrading')">
+<svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path></svg>
+<span>Spot Trading</span>
+</button>
 <button type="button" class="menu-item" role="menuitem" data-svc="total balances" onclick="adminMenuGo('sectionBalances')">
 <svg viewBox="0 0 24 24"><path d="M4 20.5V11M10.5 20.5V6.5M17 20.5V14"></path><path d="M3 20.5h18"></path></svg>
 <span>Total Balances</span>
@@ -738,6 +742,14 @@ Member-to-member MORE sales. Approving moves the units from the seller to the bu
 </p>
 <div id="moreTransfersList">Loading...</div>
 <button class="secondary" onclick="loadMoreTransfers()" style="margin-top:10px;">Refresh</button>
+</div>
+
+<div class="member-card" id="sectionTrading" style="border-left-color:#075e3b;">
+<h3 style="color:#075e3b;">BuyMore4Africa Spot Trading</h3>
+<p style="font-size:13px; color:#777; margin-bottom:12px;">
+Only members you give access to can see the trades you post here. Other members will not see the Spot Trading section at all.
+</p>
+<div id="tradingAdminBody">Loading...</div>
 </div>
 
 <div class="member-card" id="sectionActivity" style="border-left-color:#3346a8;">
@@ -1171,6 +1183,7 @@ function proceedToAdminPanel() {
             loadMoreTransfers();
             loadAnnouncements();
             loadChallengeAdmin();
+            loadTradingAdmin();
         }).catch(function() {
             loadMembers();
             loadMoreSettings();
@@ -1178,6 +1191,7 @@ function proceedToAdminPanel() {
             loadMoreTransfers();
             loadAnnouncements();
             loadChallengeAdmin();
+            loadTradingAdmin();
         });
     });
 }
@@ -1314,6 +1328,166 @@ function jumpToPending(detailsPrefix, memberId) {
     setTimeout(function() {
         (target || card).scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
+}
+
+// ---- BUYMORE4AFRICA SPOT TRADING ----
+var tradingState = { trades: [], members: [] };
+
+function loadTradingAdmin() {
+    var body = document.getElementById('tradingAdminBody');
+    if (!body) return;
+    Promise.all([
+        db.collection('spotTrades').orderBy('tradeDate', 'desc').limit(100).get(),
+        db.collection('members').get()
+    ]).then(function(res) {
+        tradingState.trades = [];
+        res[0].forEach(function(d) { var x = d.data(); x._id = d.id; tradingState.trades.push(x); });
+        tradingState.members = [];
+        res[1].forEach(function(d) {
+            var m = d.data();
+            tradingState.members.push({ uid: d.id, name: m.name || 'Unnamed', memberId: m.memberId || '', access: m.buymoreInvestor === true });
+        });
+        tradingState.members.sort(function(x, y) { return x.name.localeCompare(y.name); });
+        renderTradingAdmin();
+    }).catch(function(error) {
+        body.innerHTML = '<p style="color:#b3261e;">Unable to load trading data: ' + escapeHtml(error.message) + '</p>';
+    });
+}
+
+function renderTradingAdmin() {
+    var st = tradingState;
+    var body = document.getElementById('tradingAdminBody');
+    var today = new Date().toISOString().slice(0, 10);
+    var fmt = function(n) { return n.toLocaleString('en-NG', { maximumFractionDigits: 2 }); };
+
+    var investors = st.members.filter(function(m) { return m.access; });
+    var others = st.members.filter(function(m) { return !m.access; });
+
+    var html = '<p style="font-weight:bold; color:#075e3b; font-size:14px; margin-bottom:6px;">Members with access (' + investors.length + ')</p>';
+    if (!investors.length) {
+        html += '<p style="font-size:13px; color:#777; margin-bottom:8px;">No member has access yet.</p>';
+    } else {
+        investors.forEach(function(m) {
+            html += '<div style="display:flex; justify-content:space-between; align-items:center; padding:4px 0; border-bottom:1px solid #eee; font-size:13px;">' +
+                '<span><strong>' + escapeHtml(m.name) + '</strong> <span style="color:#888;">' + escapeHtml(m.memberId) + '</span></span>' +
+                '<button style="padding:4px 10px; font-size:12px; background:#999; width:auto; margin:0;" onclick="setTradingAccess(\'' + m.uid + '\', false)">Remove</button></div>';
+        });
+    }
+    if (others.length) {
+        var opts = others.map(function(m) { return '<option value="' + escapeHtml(m.uid) + '">' + escapeHtml(m.name) + (m.memberId ? ' — ' + escapeHtml(m.memberId) : '') + '</option>'; }).join('');
+        html += '<div class="ch-assign" style="margin-top:10px;"><select id="trAccessMember">' + opts + '</select>' +
+                '<button onclick="setTradingAccess(document.getElementById(\'trAccessMember\').value, true)">Give access</button></div>';
+    }
+
+    html += '<p style="font-weight:bold; color:#075e3b; font-size:14px; margin:18px 0 6px;">Post a trade</p>' +
+        '<div class="ch-assign">' +
+        '<label style="font-size:12px;">Date</label><input type="date" id="trDate" value="' + today + '">' +
+        '<label style="font-size:12px;">Pair (e.g. BTC/USDT)</label><input type="text" id="trPair" placeholder="BTC/USDT">' +
+        '<label style="font-size:12px;">Side</label><select id="trSide"><option>Buy</option><option>Sell</option></select>' +
+        '<label style="font-size:12px;">Entry price</label><input type="number" step="any" id="trEntry">' +
+        '<label style="font-size:12px;">Exit price (leave empty if still open)</label><input type="number" step="any" id="trExit">' +
+        '<label style="font-size:12px;">Trade size (USDT)</label><input type="number" step="any" id="trAmount">' +
+        '<label style="font-size:12px;">Profit / loss in USDT (negative for a loss, empty if open)</label><input type="number" step="any" id="trPL">' +
+        '<label style="font-size:12px;">Status</label><select id="trStatus"><option>Open</option><option>Closed</option></select>' +
+        '<label style="font-size:12px;">Note (optional)</label><input type="text" id="trNote" maxlength="200">' +
+        '<label style="font-size:13px; display:block; margin:6px 0 10px;"><input type="checkbox" id="trNotify" checked style="width:auto; margin-right:6px;">Notify members with access</label>' +
+        '<button onclick="addTrade()">Post trade</button></div>';
+
+    html += '<p style="font-weight:bold; color:#075e3b; font-size:14px; margin:18px 0 6px;">Posted trades</p>';
+    if (!st.trades.length) {
+        html += '<p style="font-size:13px; color:#777;">No trades posted yet.</p>';
+    }
+    st.trades.forEach(function(t) {
+        var pl = (typeof t.profitLossUsdt === 'number') ? ((t.profitLossUsdt >= 0 ? '+' : '') + fmt(t.profitLossUsdt) + ' USDT') : '—';
+        html += '<div style="border:1px solid #e3ebe7; border-radius:10px; padding:10px; margin-bottom:8px; font-size:13px;">' +
+            '<div style="display:flex; justify-content:space-between;"><strong>' + escapeHtml(t.pair || '') + ' · ' + escapeHtml(t.side || '') + '</strong><span>' + escapeHtml(t.status || '') + '</span></div>' +
+            '<div style="color:#666;">' + escapeHtml(t.tradeDate || '') + ' · Entry ' + (typeof t.entryPrice === 'number' ? fmt(t.entryPrice) : '—') + ' · Exit ' + (typeof t.exitPrice === 'number' ? fmt(t.exitPrice) : '—') + '</div>' +
+            '<div style="color:#666;">Size ' + (typeof t.amountUsdt === 'number' ? fmt(t.amountUsdt) + ' USDT' : '—') + ' · P/L ' + pl + '</div>' +
+            (t.note ? '<div style="color:#888; font-size:12px;">' + escapeHtml(t.note) + '</div>' : '') +
+            '<div style="margin-top:6px; display:flex; gap:8px;">' +
+            (t.status === 'Open' ? '<button style="padding:4px 10px; font-size:12px; width:auto; margin:0;" onclick="closeTrade(\'' + t._id + '\')">Close trade</button>' : '') +
+            '<button style="padding:4px 10px; font-size:12px; background:#b3261e; width:auto; margin:0;" onclick="deleteTrade(\'' + t._id + '\')">Delete</button>' +
+            '</div></div>';
+    });
+    body.innerHTML = html;
+}
+
+function setTradingAccess(uid, grant) {
+    if (!uid) return;
+    var m = tradingState.members.filter(function(x) { return x.uid === uid; })[0] || {};
+    if (!confirm((grant ? 'Give ' : 'Remove ') + (m.name || 'this member') + (grant ? ' access to' : ' from') + ' the BuyMore4Africa spot trading log?')) return;
+    db.collection('members').doc(uid).update({ buymoreInvestor: grant }).then(function() {
+        logActivity('BuyMore4Africa access ' + (grant ? 'given' : 'removed'), m.name || uid);
+        if (grant) {
+            pushMemberNotification(uid, 'BuyMore4Africa spot trading',
+                'You can now see SAVEMORE spot trading activity in your portal under Spot Trading.');
+        }
+        loadTradingAdmin();
+    }).catch(function(error) {
+        alert('Failed to update access: ' + error.message);
+    });
+}
+
+function addTrade() {
+    var num = function(id) { var v = document.getElementById(id).value; return v === '' ? null : parseFloat(v); };
+    var pair = document.getElementById('trPair').value.trim();
+    var date = document.getElementById('trDate').value;
+    var amount = num('trAmount');
+    var status = document.getElementById('trStatus').value;
+    if (!pair || !date) { alert('Please enter the date and the pair.'); return; }
+    if (amount === null || !(amount > 0)) { alert('Please enter the trade size in USDT.'); return; }
+
+    var trade = {
+        tradeDate: date,
+        pair: pair,
+        side: document.getElementById('trSide').value,
+        entryPrice: num('trEntry'),
+        exitPrice: num('trExit'),
+        amountUsdt: amount,
+        profitLossUsdt: num('trPL'),
+        status: status,
+        note: document.getElementById('trNote').value.trim(),
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    var notify = document.getElementById('trNotify').checked;
+    db.collection('spotTrades').add(trade).then(function() {
+        logActivity('Spot trade posted', pair + ' ' + trade.side + ' (' + status + ')');
+        if (notify) {
+            tradingState.members.filter(function(m) { return m.access; }).forEach(function(m) {
+                pushMemberNotification(m.uid, 'New spot trade posted', pair + ' ' + trade.side + ' (' + status + ') has been added to your Spot Trading log.');
+            });
+        }
+        loadTradingAdmin();
+    }).catch(function(error) {
+        alert('Failed to post trade: ' + error.message);
+    });
+}
+
+function closeTrade(id) {
+    var exit = prompt('Exit price:');
+    if (exit === null || exit.trim() === '' || isNaN(parseFloat(exit))) return;
+    var pl = prompt('Profit / loss in USDT (use a minus sign for a loss):');
+    if (pl === null || pl.trim() === '' || isNaN(parseFloat(pl))) return;
+    db.collection('spotTrades').doc(id).update({
+        status: 'Closed',
+        exitPrice: parseFloat(exit),
+        profitLossUsdt: parseFloat(pl)
+    }).then(function() {
+        logActivity('Spot trade closed', id + ' P/L ' + pl + ' USDT');
+        loadTradingAdmin();
+    }).catch(function(error) {
+        alert('Failed to close trade: ' + error.message);
+    });
+}
+
+function deleteTrade(id) {
+    if (!confirm('Delete this trade? Members will no longer see it.')) return;
+    db.collection('spotTrades').doc(id).delete().then(function() {
+        logActivity('Spot trade deleted', id);
+        loadTradingAdmin();
+    }).catch(function(error) {
+        alert('Failed to delete trade: ' + error.message);
+    });
 }
 
 // ---- MEMBER PORTAL ACTIVITY ----

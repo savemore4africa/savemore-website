@@ -596,6 +596,22 @@ button.ch-num.reserved{background:#fff7ec;border-color:#ffcf99;color:#c87000}
 button.ch-num.mine{background:#ff8c00;border-color:#ff8c00;color:#fff}
 button.ch-num.closed{border-color:#cfd9d4;color:#7a8a83}
 
+/* ---- BuyMore4Africa spot trading log ---- */
+.tr-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.tr-sum div{background:#f3f8f5;border-radius:10px;padding:10px 6px;text-align:center}
+.tr-sum small{display:block;font-size:11px;color:#667}
+.tr-sum strong{font-size:15px;color:#075e3b}
+.tr-card{border:1px solid #e3ebe7;border-radius:12px;padding:12px;margin-bottom:10px;background:#fff}
+.tr-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.tr-pair{font-weight:bold;color:#075e3b;font-size:15px}
+.tr-badge{font-size:11px;font-weight:bold;padding:2px 9px;border-radius:10px}
+.tr-buy{background:#e3f4ea;color:#075e3b}.tr-sell{background:#fdecea;color:#b3261e}
+.tr-open{background:#fff2df;color:#c87000}.tr-closed{background:#eee;color:#555}
+.tr-row{display:flex;justify-content:space-between;font-size:13px;color:#555;padding:2px 0}
+.tr-pl-pos{color:#075e3b;font-weight:bold}.tr-pl-neg{color:#b3261e;font-weight:bold}
+.tr-note{font-size:12px;color:#777;margin-top:6px;line-height:1.4}
+.tr-warn{font-size:12px;color:#777;line-height:1.5;margin-top:10px}
+
 </style>
 </head>
 
@@ -784,6 +800,10 @@ Loading...
     <a href="#progressSection" class="svc-tile quick-action-btn" data-svc="100 days challenge progress">
       <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2.5"></rect><path d="M3 9.5h18M8 2.5v4M16 2.5v4"></path><path d="M7.5 14l2.8 2.8L16.5 11"></path></svg>
       <span>100 Days</span>
+    </a>
+    <a href="#tradingSection" id="tradingTile" class="svc-tile quick-action-btn" data-svc="buymore spot trading activity" style="display:none;">
+      <svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"></path><path d="M15 7h6v6"></path></svg>
+      <span>Spot Trading</span>
     </a>
     <a href="#challengeNumberSection" class="svc-tile quick-action-btn" data-svc="challenge number pick 100 days">
       <svg viewBox="0 0 24 24"><path d="M9.5 4 8 20M16 4l-1.5 16"></path><path d="M5 9h15M4 15h15"></path></svg>
@@ -1086,6 +1106,9 @@ update below once reviewed.
 
 <h2 id="challengeNumberSection" style="margin-top:30px; font-size:18px;">100 Days Challenge Number</h2>
 <div id="challengeNumberBox"><p style="color:#777; font-size:14px;">Loading...</p></div>
+
+<h2 id="tradingSection" style="margin-top:30px; font-size:18px; display:none !important;">BuyMore4Africa Spot Trading</h2>
+<div id="tradingBox"></div>
 
 <h2 id="moreSection" style="margin-top:30px; font-size:18px;">MORE Participation</h2>
 <div class="dashboard-row"><span>Total MORE Supply</span><span>200</span></div>
@@ -2080,6 +2103,72 @@ function cancelTransfer(id) {
       .catch(function(error) { alert('Could not cancel: ' + error.message); });
 }
 
+// ---- BUYMORE4AFRICA SPOT TRADING LOG (members flagged by admin only) ----
+function applyTradingAccess(data) {
+    var head = document.getElementById('tradingSection');
+    var tile = document.getElementById('tradingTile');
+    if (!head) return;
+    if (data && data.buymoreInvestor === true) {
+        head.style.removeProperty('display');
+        if (tile) tile.style.removeProperty('display');
+        loadTradingLog();
+    } else {
+        head.style.setProperty('display', 'none', 'important');
+        if (tile) tile.style.display = 'none';
+    }
+}
+
+function loadTradingLog() {
+    var box = document.getElementById('tradingBox');
+    if (!box) return;
+    box.innerHTML = '<p style="color:#777; font-size:14px;">Loading...</p>';
+    db.collection('spotTrades').orderBy('tradeDate', 'desc').limit(50).get().then(function(snap) {
+        var trades = [];
+        snap.forEach(function(d) { trades.push(d.data()); });
+        renderTradingLog(trades);
+    }).catch(function() {
+        box.innerHTML = '<p style="color:#b3261e; font-size:14px;">Unable to load trading activity right now.</p>';
+    });
+}
+
+function renderTradingLog(trades) {
+    var box = document.getElementById('tradingBox');
+    var closed = trades.filter(function(t) { return t.status === 'Closed' && typeof t.profitLossUsdt === 'number'; });
+    var wins = closed.filter(function(t) { return t.profitLossUsdt > 0; }).length;
+    var total = closed.reduce(function(s, t) { return s + t.profitLossUsdt; }, 0);
+    var fmt = function(n) { return n.toLocaleString('en-NG', { maximumFractionDigits: 2 }); };
+
+    var html = '<p class="ch-note">Spot trades placed by SAVEMORE for BuyMore4Africa investors, newest first.</p>';
+    if (closed.length) {
+        html += '<div class="tr-sum">' +
+            '<div><small>Closed trades</small><strong>' + closed.length + '</strong></div>' +
+            '<div><small>Win rate</small><strong>' + Math.round(wins / closed.length * 100) + '%</strong></div>' +
+            '<div><small>Total P/L</small><strong class="' + (total >= 0 ? 'tr-pl-pos' : 'tr-pl-neg') + '">' + (total >= 0 ? '+' : '') + fmt(total) + ' USDT</strong></div>' +
+            '</div>';
+    }
+    if (!trades.length) {
+        html += '<p style="color:#777; font-size:14px;">No trades have been posted yet.</p>';
+    }
+    trades.forEach(function(t) {
+        var pl = (typeof t.profitLossUsdt === 'number')
+            ? '<span class="' + (t.profitLossUsdt >= 0 ? 'tr-pl-pos' : 'tr-pl-neg') + '">' + (t.profitLossUsdt >= 0 ? '+' : '') + fmt(t.profitLossUsdt) + ' USDT</span>'
+            : '<span style="color:#999;">—</span>';
+        html += '<div class="tr-card">' +
+            '<div class="tr-top"><span class="tr-pair">' + escapeHtml(t.pair || '') + '</span>' +
+            '<span><span class="tr-badge ' + (t.side === 'Sell' ? 'tr-sell' : 'tr-buy') + '">' + escapeHtml(t.side || '') + '</span> ' +
+            '<span class="tr-badge ' + (t.status === 'Closed' ? 'tr-closed' : 'tr-open') + '">' + escapeHtml(t.status || '') + '</span></span></div>' +
+            '<div class="tr-row"><span>Date</span><span>' + escapeHtml(t.tradeDate || '') + '</span></div>' +
+            '<div class="tr-row"><span>Entry price</span><span>' + (typeof t.entryPrice === 'number' ? fmt(t.entryPrice) : '—') + '</span></div>' +
+            '<div class="tr-row"><span>Exit price</span><span>' + (typeof t.exitPrice === 'number' ? fmt(t.exitPrice) : '—') + '</span></div>' +
+            '<div class="tr-row"><span>Trade size</span><span>' + (typeof t.amountUsdt === 'number' ? fmt(t.amountUsdt) + ' USDT' : '—') + '</span></div>' +
+            '<div class="tr-row"><span>Profit / loss</span>' + pl + '</div>' +
+            (t.note ? '<div class="tr-note">' + escapeHtml(t.note) + '</div>' : '') +
+            '</div>';
+    });
+    html += '<p class="tr-warn">Trading involves risk, and you can lose money. Past results do not guarantee future results. This log is for information only and is not financial advice.</p>';
+    box.innerHTML = html;
+}
+
 // ---- LAST VISIT TRACKING (shown to admin) ----
 function recordPortalVisit(uid) {
     try {
@@ -2331,6 +2420,7 @@ function loadDashboard(user) {
             loadPaymentClaims(user.uid);
             loadChallengeNumbers(user.uid);
             recordPortalVisit(user.uid);
+            applyTradingAccess(data);
 
             var now = new Date();
             document.getElementById('statementMonth').value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');

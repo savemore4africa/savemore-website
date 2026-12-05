@@ -716,6 +716,10 @@ Enter the number of paid applicants (n). The reference value (₦5 × n) and the
 <div id="moreFeePreview" style="font-size:13px; color:#555; margin-top:6px;"></div>
 </div>
 </div>
+<div style="margin:10px 0; font-size:13px;">
+<label style="display:block; margin-bottom:4px;"><input type="checkbox" id="moreAnnounce" style="width:auto; margin-right:6px;">Also post as an announcement to all members</label>
+<label style="display:block;"><input type="checkbox" id="moreWa" style="width:auto; margin-right:6px;">Also copy the update &amp; open my WhatsApp group</label>
+</div>
 <button onclick="saveMoreSettings()">Save MORE Value</button>
 <span class="save-status" id="moreSaveStatus">✓ Saved</span>
 
@@ -806,6 +810,10 @@ price. It is shown to members on their dashboard.
 <label>Last Updated</label>
 <div style="font-size:14px; color:#555; padding-top:8px;" id="usdtPriceUpdated">Not set yet</div>
 </div>
+</div>
+<div style="margin:10px 0; font-size:13px;">
+<label style="display:block; margin-bottom:4px;"><input type="checkbox" id="usdtAnnounce" style="width:auto; margin-right:6px;">Also post as an announcement to all members</label>
+<label style="display:block;"><input type="checkbox" id="usdtWa" style="width:auto; margin-right:6px;">Also copy the update &amp; open my WhatsApp group</label>
 </div>
 <button onclick="saveUsdtPrice()">Save USDT Price</button>
 <span class="save-status" id="usdtSaveStatus">✓ Saved</span>
@@ -907,6 +915,28 @@ function notifyMemberAccountUpdate(memberEmail, memberName) {
         member_name: memberName
     }).catch(function(error) {
         console.error('Member notification email failed:', error);
+    });
+}
+
+// ---- SHARE UPDATES (bell announcement and/or WhatsApp group) ----
+// WhatsApp part must run straight from the click so the browser allows the new tab.
+function waShareIfChecked(waId, title, message) {
+    var el = document.getElementById(waId);
+    if (el && el.checked) shareToWaGroup(title, message);
+}
+function announceIfChecked(announceId, title, message) {
+    var el = document.getElementById(announceId);
+    if (!el || !el.checked) return;
+    db.collection('announcements').add({
+        title: title,
+        message: message,
+        postedBy: (currentAdminUser && currentAdminUser.email) || 'admin',
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    }).then(function() {
+        logActivity('Announcement posted', title);
+        loadAnnouncements();
+    }).catch(function(error) {
+        alert('The update was saved, but the announcement failed: ' + error.message);
     });
 }
 
@@ -1459,6 +1489,7 @@ function renderTradingAdmin() {
         '<label style="font-size:12px;">Status</label><select id="trStatus"><option>Open</option><option>Closed</option></select>' +
         '<label style="font-size:12px;">Note (optional)</label><input type="text" id="trNote" maxlength="200">' +
         '<label style="font-size:13px; display:block; margin:6px 0 10px;"><input type="checkbox" id="trNotify" checked style="width:auto; margin-right:6px;">Notify members with access</label>' +
+        '<label style="font-size:13px; display:block; margin:0 0 10px;"><input type="checkbox" id="trWa" style="width:auto; margin-right:6px;">Also copy the update &amp; open my WhatsApp group</label>' +
         '<button onclick="addTrade()">Post trade</button></div>';
 
     html += '<p style="font-weight:bold; color:#075e3b; font-size:14px; margin:18px 0 6px;">Posted trades</p>';
@@ -1518,6 +1549,13 @@ function addTrade() {
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
     };
     var notify = document.getElementById('trNotify').checked;
+    var fmtN = function(v) { return v === null ? '—' : v.toLocaleString('en-NG', { maximumFractionDigits: 2 }); };
+    var tradeMsg = pair + ' ' + trade.side + ' (' + status + ')\nDate: ' + date +
+        '\nEntry: ' + fmtN(trade.entryPrice) + ' | Exit: ' + fmtN(trade.exitPrice) +
+        '\nSize: ' + fmtN(amount) + ' USDT' +
+        (trade.profitLossUsdt !== null ? '\nP/L: ' + (trade.profitLossUsdt >= 0 ? '+' : '') + fmtN(trade.profitLossUsdt) + ' USDT' : '') +
+        (trade.note ? '\n' + trade.note : '');
+    waShareIfChecked('trWa', 'BuyMore4Africa Spot Trade', tradeMsg);
     db.collection('spotTrades').add(trade).then(function() {
         logActivity('Spot trade posted', pair + ' ' + trade.side + ' (' + status + ')');
         if (notify) {
@@ -1890,6 +1928,10 @@ function saveUsdtPrice() {
         return;
     }
 
+    var usdtTitle = 'USDT Price Update';
+    var usdtMsg = 'The USDT selling price is now ₦' + price.toLocaleString('en-NG') + ' per USDT.';
+    waShareIfChecked('usdtWa', usdtTitle, usdtMsg);
+
     db.collection('settings').doc('usdt').set({
         pricePerUsdt: price,
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -1899,6 +1941,7 @@ function saveUsdtPrice() {
         setTimeout(function() { statusEl.style.display = 'none'; }, 2000);
         loadUsdtPrice();
         logActivity('USDT price updated', '₦' + price.toLocaleString('en-NG') + ' per USDT');
+        announceIfChecked('usdtAnnounce', usdtTitle, usdtMsg);
     }).catch(function(error) {
         alert('Failed to save USDT price: ' + error.message);
     });
@@ -2136,6 +2179,9 @@ function saveMoreSettings() {
     var n = parseInt(document.getElementById('moreApplicantCount').value, 10);
     if (isNaN(n) || n < 0) { alert('Please enter the number of paid applicants (n).'); return; }
     var refValue = 5 * n;
+    var moreTitle = 'MORE Value Update';
+    var moreMsg = 'The MORE reference value is now ₦' + refValue.toLocaleString('en-NG') + ' per unit.';
+    waShareIfChecked('moreWa', moreTitle, moreMsg);
 
     // merge:true keeps other fields in this record (e.g. totalAllotted) intact
     db.collection('settings').doc('more').set({
@@ -2148,6 +2194,7 @@ function saveMoreSettings() {
         statusEl.style.display = 'inline';
         setTimeout(function() { statusEl.style.display = 'none'; }, 2000);
         logActivity('MORE Nominal Value updated', '₦' + refValue.toLocaleString('en-NG') + ' per unit (n=' + n + ')');
+        announceIfChecked('moreAnnounce', moreTitle, moreMsg);
     }).catch(function(error) {
         alert('Failed to save MORE settings: ' + error.message);
     });

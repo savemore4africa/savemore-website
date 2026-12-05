@@ -966,33 +966,71 @@ function saveWaGroupLink() {
     });
 }
 
-function copyTextToClipboard(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        return navigator.clipboard.writeText(text).catch(function() { fallbackCopy(text); });
-    }
-    fallbackCopy(text);
-    return Promise.resolve();
-}
 function fallbackCopy(text) {
+    var ok = false;
     var ta = document.createElement('textarea');
     ta.value = text;
+    ta.setAttribute('readonly', '');
     ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.fontSize = '16px';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
+    ta.focus();
     ta.select();
-    try { document.execCommand('copy'); } catch (e) {}
+    try { ta.setSelectionRange(0, text.length); ok = document.execCommand('copy'); } catch (e) {}
     document.body.removeChild(ta);
+    return ok;
 }
 
-// Must be called straight from a click so the browser allows the new tab.
+function copyReliable(text, done) {
+    var ok = fallbackCopy(text);   // runs inside the tap, so browsers allow it
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function() { done(true); }).catch(function() { done(ok); });
+    } else {
+        done(ok);
+    }
+}
+
+// Shows the message with Copy / Open group / Send-with-text buttons.
+// No pop-up is opened automatically, so nothing gets blocked and the copy
+// always happens on its own tap.
 function shareToWaGroup(title, message) {
-    if (!adminWaLink) { alert('Save your WhatsApp group link first.'); return; }
     title = (title || '').trim();
     message = (message || '').trim();
     var text = title ? '*' + title + '*\n' + message : message;
-    if (text) copyTextToClipboard(text);
-    window.open(adminWaLink, '_blank');
-    if (text) alert('Your message is copied. Paste it in the WhatsApp group.');
+    if (!text) { alert('Write the message first.'); return; }
+
+    var old = document.getElementById('waShareModal');
+    if (old) old.remove();
+
+    var modal = document.createElement('div');
+    modal.id = 'waShareModal';
+    modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:99999; display:flex; align-items:center; justify-content:center; padding:16px;';
+    var linkBtn = 'display:block; text-align:center; text-decoration:none; padding:12px; border-radius:8px; font-weight:bold; font-size:14px; margin-top:8px;';
+    var html = '<div style="background:#fff; border-radius:14px; padding:16px; width:100%; max-width:420px; max-height:90vh; overflow-y:auto;">' +
+        '<p style="font-weight:bold; color:#075e3b; margin-bottom:8px;">Send to WhatsApp</p>' +
+        '<textarea id="waShareText" readonly rows="6" style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px; font-size:14px;"></textarea>' +
+        '<button id="waCopyBtn" style="width:100%; margin-top:8px;">1. Copy message</button>';
+    if (adminWaLink) {
+        html += '<a href="' + adminWaLink + '" target="_blank" rel="noopener" style="' + linkBtn + ' background:#25d366; color:#fff;">2. Open my WhatsApp group, then paste</a>';
+    }
+    html += '<a href="https://wa.me/?text=' + encodeURIComponent(text) + '" target="_blank" rel="noopener" style="' + linkBtn + ' background:#eef7f2; color:#075e3b;">Or send with the message ready (choose the group)</a>' +
+        '<button id="waCloseBtn" class="secondary" style="width:100%; margin-top:8px;">Close</button></div>';
+    modal.innerHTML = html;
+    document.body.appendChild(modal);
+    document.getElementById('waShareText').value = text;
+
+    var copyBtn = document.getElementById('waCopyBtn');
+    copyBtn.onclick = function() {
+        copyReliable(text, function(ok) {
+            copyBtn.textContent = ok ? '✓ Copied. Now open WhatsApp' : 'Could not copy. Press and hold the text above to copy';
+        });
+    };
+    document.getElementById('waCloseBtn').onclick = function() { modal.remove(); };
+    // Try to copy straight away too (works when the browser allows it)
+    copyReliable(text, function(ok) { if (ok) copyBtn.textContent = '✓ Copied. Now open WhatsApp'; });
 }
 
 function postAnnouncement() {
@@ -1007,7 +1045,7 @@ function postAnnouncement() {
     }
 
     var waBox = document.getElementById('waAlsoPost');
-    if (waBox && waBox.checked && adminWaLink) { shareToWaGroup(title, message); }
+    if (waBox && waBox.checked) { shareToWaGroup(title, message); }
 
     db.collection('announcements').add({
         title: title,

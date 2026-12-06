@@ -1515,20 +1515,23 @@ function renderTradingAdmin() {
                 '<button onclick="setTradingAccess(document.getElementById(\'trAccessMember\').value, true)">Give access</button></div>';
     }
 
-    html += '<p style="font-weight:bold; color:#075e3b; font-size:14px; margin:18px 0 6px;">Post a trade</p>' +
+    var et = st.editingId ? st.trades.filter(function(t) { return t._id === st.editingId; })[0] : null;
+    var tv = function(k) { return (et && et[k] !== null && et[k] !== undefined) ? et[k] : ''; };
+    html += '<p style="font-weight:bold; color:#075e3b; font-size:14px; margin:18px 0 6px;">' + (et ? 'Edit trade' : 'Post a trade') + '</p>' +
         '<div class="ch-assign">' +
-        '<label style="font-size:12px;">Date</label><input type="date" id="trDate" value="' + today + '">' +
-        '<label style="font-size:12px;">Pair (e.g. BTC/USDT)</label><input type="text" id="trPair" placeholder="BTC/USDT">' +
-        '<label style="font-size:12px;">Side</label><select id="trSide"><option>Buy</option><option>Sell</option></select>' +
-        '<label style="font-size:12px;">Entry price</label><input type="number" step="any" id="trEntry">' +
-        '<label style="font-size:12px;">Exit price (leave empty if still open)</label><input type="number" step="any" id="trExit">' +
-        '<label style="font-size:12px;">Trade size (USDT)</label><input type="number" step="any" id="trAmount">' +
-        '<label style="font-size:12px;">Profit / loss in USDT (negative for a loss, empty if open)</label><input type="number" step="any" id="trPL">' +
-        '<label style="font-size:12px;">Status</label><select id="trStatus"><option>Open</option><option>Closed</option></select>' +
-        '<label style="font-size:12px;">Note (optional)</label><input type="text" id="trNote" maxlength="200">' +
-        '<label style="font-size:13px; display:block; margin:6px 0 10px;"><input type="checkbox" id="trNotify" checked style="width:auto; margin-right:6px;">Notify members with access</label>' +
+        '<label style="font-size:12px;">Date</label><input type="date" id="trDate" value="' + (et ? et.tradeDate : today) + '">' +
+        '<label style="font-size:12px;">Pair (e.g. BTC/USDT)</label><input type="text" id="trPair" placeholder="BTC/USDT" value="' + escapeHtml(String(tv('pair'))) + '">' +
+        '<label style="font-size:12px;">Side</label><select id="trSide"><option' + (tv('side') === 'Sell' ? '' : ' selected') + '>Buy</option><option' + (tv('side') === 'Sell' ? ' selected' : '') + '>Sell</option></select>' +
+        '<label style="font-size:12px;">Entry price</label><input type="number" step="any" id="trEntry" value="' + tv('entryPrice') + '">' +
+        '<label style="font-size:12px;">Exit price (leave empty if still open)</label><input type="number" step="any" id="trExit" value="' + tv('exitPrice') + '">' +
+        '<label style="font-size:12px;">Trade size (USDT)</label><input type="number" step="any" id="trAmount" value="' + tv('amountUsdt') + '">' +
+        '<label style="font-size:12px;">Profit / loss in USDT (negative for a loss, empty if open)</label><input type="number" step="any" id="trPL" value="' + tv('profitLossUsdt') + '">' +
+        '<label style="font-size:12px;">Status</label><select id="trStatus"><option' + (tv('status') === 'Closed' ? '' : ' selected') + '>Open</option><option' + (tv('status') === 'Closed' ? ' selected' : '') + '>Closed</option></select>' +
+        '<label style="font-size:12px;">Note (optional)</label><input type="text" id="trNote" maxlength="200" value="' + escapeHtml(String(tv('note'))) + '">' +
+        '<label style="font-size:13px; display:block; margin:6px 0 10px;"><input type="checkbox" id="trNotify"' + (et ? '' : ' checked') + ' style="width:auto; margin-right:6px;">Notify members with access</label>' +
         '<label style="font-size:13px; display:block; margin:0 0 10px;"><input type="checkbox" id="trWa" style="width:auto; margin-right:6px;">Also copy the update &amp; open my WhatsApp group</label>' +
-        '<button onclick="addTrade()">Post trade</button></div>';
+        '<button onclick="addTrade()">' + (et ? 'Save changes' : 'Post trade') + '</button>' +
+        (et ? '<button class="secondary" onclick="cancelEditTrade()" style="margin-top:8px;">Cancel</button>' : '') + '</div>';
 
     html += '<p style="font-weight:bold; color:#075e3b; font-size:14px; margin:18px 0 6px;">Posted trades</p>';
     if (!st.trades.length) {
@@ -1542,6 +1545,7 @@ function renderTradingAdmin() {
             '<div style="color:#666;">Size ' + (typeof t.amountUsdt === 'number' ? fmt(t.amountUsdt) + ' USDT' : '—') + ' · P/L ' + pl + '</div>' +
             (t.note ? '<div style="color:#888; font-size:12px;">' + escapeHtml(t.note) + '</div>' : '') +
             '<div style="margin-top:6px; display:flex; gap:8px;">' +
+            '<button style="padding:4px 10px; font-size:12px; background:#3346a8; width:auto; margin:0;" onclick="editTrade(\'' + t._id + '\')">Edit</button>' +
             (t.status === 'Open' ? '<button style="padding:4px 10px; font-size:12px; width:auto; margin:0;" onclick="closeTrade(\'' + t._id + '\')">Close trade</button>' : '') +
             '<button style="padding:4px 10px; font-size:12px; background:#b3261e; width:auto; margin:0;" onclick="deleteTrade(\'' + t._id + '\')">Delete</button>' +
             '</div></div>';
@@ -1587,24 +1591,47 @@ function addTrade() {
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
     };
     var notify = document.getElementById('trNotify').checked;
+    var editId = tradingState.editingId;
     var fmtN = function(v) { return v === null ? '—' : v.toLocaleString('en-NG', { maximumFractionDigits: 2 }); };
     var tradeMsg = pair + ' ' + trade.side + ' (' + status + ')\nDate: ' + date +
         '\nEntry: ' + fmtN(trade.entryPrice) + ' | Exit: ' + fmtN(trade.exitPrice) +
         '\nSize: ' + fmtN(amount) + ' USDT' +
         (trade.profitLossUsdt !== null ? '\nP/L: ' + (trade.profitLossUsdt >= 0 ? '+' : '') + fmtN(trade.profitLossUsdt) + ' USDT' : '') +
         (trade.note ? '\n' + trade.note : '');
-    waShareIfChecked('trWa', 'BuyMore4Africa Spot Trade', tradeMsg);
-    db.collection('spotTrades').add(trade).then(function() {
-        logActivity('Spot trade posted', pair + ' ' + trade.side + ' (' + status + ')');
+    waShareIfChecked('trWa', editId ? 'BuyMore4Africa Spot Trade (updated)' : 'BuyMore4Africa Spot Trade', tradeMsg);
+    var save;
+    if (editId) {
+        delete trade.createdAt;
+        trade.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+        save = db.collection('spotTrades').doc(editId).update(trade);
+    } else {
+        save = db.collection('spotTrades').add(trade);
+    }
+    save.then(function() {
+        logActivity(editId ? 'Spot trade edited' : 'Spot trade posted', pair + ' ' + trade.side + ' (' + status + ')');
         if (notify) {
             tradingState.members.filter(function(m) { return m.access; }).forEach(function(m) {
-                pushMemberNotification(m.uid, 'New spot trade posted', pair + ' ' + trade.side + ' (' + status + ') has been added to your Spot Trading log.');
+                pushMemberNotification(m.uid, editId ? 'Spot trade updated' : 'New spot trade posted',
+                    pair + ' ' + trade.side + ' (' + status + ') ' + (editId ? 'has been updated in' : 'has been added to') + ' your Spot Trading log.');
             });
         }
+        tradingState.editingId = null;
         loadTradingAdmin();
     }).catch(function(error) {
-        alert('Failed to post trade: ' + error.message);
+        alert('Failed to save trade: ' + error.message);
     });
+}
+
+function editTrade(id) {
+    tradingState.editingId = id;
+    renderTradingAdmin();
+    var el = document.getElementById('trDate');
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function cancelEditTrade() {
+    tradingState.editingId = null;
+    renderTradingAdmin();
 }
 
 function closeTrade(id) {
@@ -1627,6 +1654,7 @@ function closeTrade(id) {
 function deleteTrade(id) {
     if (!confirm('Delete this trade? Members will no longer see it.')) return;
     db.collection('spotTrades').doc(id).delete().then(function() {
+        if (tradingState.editingId === id) tradingState.editingId = null;
         logActivity('Spot trade deleted', id);
         loadTradingAdmin();
     }).catch(function(error) {

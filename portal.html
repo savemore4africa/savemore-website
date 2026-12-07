@@ -2161,7 +2161,8 @@ function renderTradingLog(trades) {
             '<div class="tr-row"><span>Entry price</span><span>' + (typeof t.entryPrice === 'number' ? fmt(t.entryPrice) : '—') + '</span></div>' +
             '<div class="tr-row"><span>Exit price</span><span>' + (typeof t.exitPrice === 'number' ? fmt(t.exitPrice) : '—') + '</span></div>' +
             '<div class="tr-row"><span>Trade size</span><span>' + (typeof t.amountUsdt === 'number' ? fmt(t.amountUsdt) + ' USDT' : '—') + '</span></div>' +
-            '<div class="tr-row"><span>Profit / loss</span>' + pl + '</div>' +
+            (typeof t.feeUsdt === 'number' ? '<div class="tr-row"><span>Trading fee (0.1%)</span><span>' + fmt(t.feeUsdt) + ' USDT</span></div>' : '') +
+            '<div class="tr-row"><span>Net profit / loss</span>' + pl + '</div>' +
             (t.note ? '<div class="tr-note">' + escapeHtml(t.note) + '</div>' : '') +
             '</div>';
     });

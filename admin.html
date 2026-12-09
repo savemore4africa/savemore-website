@@ -1517,15 +1517,21 @@ function renderTradingAdmin() {
 
     var et = st.editingId ? st.trades.filter(function(t) { return t._id === st.editingId; })[0] : null;
     var tv = function(k) { return (et && et[k] !== null && et[k] !== undefined) ? et[k] : ''; };
+    var coins = ['BTC', 'ETH', 'XRP', 'BNB', 'SOL'];
+    var curPair = String(tv('pair'));
+    if (curPair && coins.indexOf(curPair) === -1) coins.push(curPair);   // keep older entries such as BTC/USDT
+    var coinOpts = coins.map(function(c) { return '<option' + (c === curPair ? ' selected' : '') + '>' + escapeHtml(c) + '</option>'; }).join('');
     html += '<p style="font-weight:bold; color:#075e3b; font-size:14px; margin:18px 0 6px;">' + (et ? 'Edit trade' : 'Post a trade') + '</p>' +
         '<div class="ch-assign">' +
         '<label style="font-size:12px;">Date</label><input type="date" id="trDate" value="' + (et ? et.tradeDate : today) + '">' +
-        '<label style="font-size:12px;">Pair (e.g. BTC/USDT)</label><input type="text" id="trPair" placeholder="BTC/USDT" value="' + escapeHtml(String(tv('pair'))) + '">' +
+        '<label style="font-size:12px;">Coin</label><select id="trPair">' + coinOpts + '</select>' +
         '<label style="font-size:12px;">Side</label><select id="trSide" onchange="previewTradePL()"><option' + (tv('side') === 'Sell' ? '' : ' selected') + '>Buy</option><option' + (tv('side') === 'Sell' ? ' selected' : '') + '>Sell</option></select>' +
         '<label style="font-size:12px;">Entry price</label><input type="number" step="any" id="trEntry" oninput="previewTradePL()" value="' + tv('entryPrice') + '">' +
+        '<label style="font-size:12px;">Stop-loss (SL) price (optional)</label><input type="number" step="any" id="trSL" oninput="previewTradePL()" value="' + tv('slPrice') + '">' +
+        '<label style="font-size:12px;">Take-profit (TP) price (optional)</label><input type="number" step="any" id="trTP" oninput="previewTradePL()" value="' + tv('tpPrice') + '">' +
         '<label style="font-size:12px;">Exit price (leave empty if still open)</label><input type="number" step="any" id="trExit" oninput="previewTradePL()" value="' + tv('exitPrice') + '">' +
         '<label style="font-size:12px;">Trade size (USDT)</label><input type="number" step="any" id="trAmount" oninput="previewTradePL()" value="' + tv('amountUsdt') + '">' +
-        '<div id="trPLPreview" style="font-size:13px; background:#fff; border:1px dashed #9bbfae; border-radius:8px; padding:10px; margin-bottom:10px; color:#555;">Profit or loss is calculated from the entry and exit prices, after a 0.1% trading fee.</div>' +
+        '<div id="trPLPreview" style="font-size:13px; background:#fff; border:1px dashed #9bbfae; border-radius:8px; padding:10px; margin-bottom:10px; color:#555;">Enter the entry price and trade size to see your potential loss at SL and profit at TP, after a 0.1% trading fee.</div>' +
         '<label style="font-size:12px;">Note (optional)</label><input type="text" id="trNote" maxlength="200" value="' + escapeHtml(String(tv('note'))) + '">' +
         '<label style="font-size:13px; display:block; margin:6px 0 10px;"><input type="checkbox" id="trNotify"' + (et ? '' : ' checked') + ' style="width:auto; margin-right:6px;">Notify members with access</label>' +
         '<label style="font-size:13px; display:block; margin:0 0 10px;"><input type="checkbox" id="trWa" style="width:auto; margin-right:6px;">Also copy the update &amp; open my WhatsApp group</label>' +
@@ -1542,6 +1548,12 @@ function renderTradingAdmin() {
             '<div style="display:flex; justify-content:space-between;"><strong>' + escapeHtml(t.pair || '') + ' · ' + escapeHtml(t.side || '') + '</strong><span>' + escapeHtml(t.status || '') + '</span></div>' +
             '<div style="color:#666;">' + escapeHtml(t.tradeDate || '') + ' · Entry ' + (typeof t.entryPrice === 'number' ? fmt(t.entryPrice) : '—') + ' · Exit ' + (typeof t.exitPrice === 'number' ? fmt(t.exitPrice) : '—') + '</div>' +
             '<div style="color:#666;">Size ' + (typeof t.amountUsdt === 'number' ? fmt(t.amountUsdt) + ' USDT' : '—') + ' · Fee ' + (typeof t.feeUsdt === 'number' ? fmt(t.feeUsdt) : '—') + ' · Net P/L ' + pl + '</div>' +
+            ((typeof t.slPrice === 'number' || typeof t.tpPrice === 'number')
+                ? '<div style="color:#666;">' +
+                  (typeof t.slPrice === 'number' ? 'SL ' + fmt(t.slPrice) + (typeof t.potentialLossUsdt === 'number' ? ' (<span style="color:#b3261e;">' + fmt(t.potentialLossUsdt) + ' USDT</span>)' : '') : '') +
+                  (typeof t.slPrice === 'number' && typeof t.tpPrice === 'number' ? ' · ' : '') +
+                  (typeof t.tpPrice === 'number' ? 'TP ' + fmt(t.tpPrice) + (typeof t.potentialProfitUsdt === 'number' ? ' (<span style="color:#075e3b;">+' + fmt(t.potentialProfitUsdt) + ' USDT</span>)' : '') : '') +
+                  '</div>' : '') +
             (t.note ? '<div style="color:#888; font-size:12px;">' + escapeHtml(t.note) + '</div>' : '') +
             '<div style="margin-top:6px; display:flex; gap:8px;">' +
             '<button style="padding:4px 10px; font-size:12px; background:#3346a8; width:auto; margin:0;" onclick="editTrade(\'' + t._id + '\')">Edit</button>' +
@@ -1585,16 +1597,45 @@ function previewTradePL() {
     if (!box) return;
     var g = function(id) { var el = document.getElementById(id); return (!el || el.value === '') ? null : parseFloat(el.value); };
     var f = function(v) { return v.toLocaleString('en-NG', { maximumFractionDigits: 2 }); };
-    var size = g('trAmount');
-    var c = calcTradePL(document.getElementById('trSide').value, g('trEntry'), g('trExit'), size);
-    if (c) {
-        box.innerHTML = 'Gross: ' + (c.gross >= 0 ? '+' : '') + f(c.gross) + ' USDT<br>Fee (0.1%): -' + f(c.fee) + ' USDT<br>' +
-            '<strong style="color:' + (c.net >= 0 ? '#075e3b' : '#b3261e') + ';">Net P/L: ' + (c.net >= 0 ? '+' : '') + f(c.net) + ' USDT</strong>';
-    } else if (size > 0) {
-        box.textContent = 'Trading fee (0.1%): ' + f(size * TRADE_FEE_RATE) + ' USDT. Enter the entry and exit prices to see the profit or loss.';
-    } else {
-        box.textContent = 'Profit or loss is calculated from the entry and exit prices, after a 0.1% trading fee.';
+    var sgn = function(v) { return (v >= 0 ? '+' : '') + f(v); };
+    var side = document.getElementById('trSide').value;
+    var entry = g('trEntry'), exit = g('trExit'), sl = g('trSL'), tp = g('trTP'), size = g('trAmount');
+
+    if (!(size > 0) || !(entry > 0)) {
+        box.textContent = 'Enter the entry price and trade size to see your potential loss at SL and profit at TP, after a 0.1% trading fee.';
+        return;
     }
+    var html = 'Fee (0.1%): ' + f(size * TRADE_FEE_RATE) + ' USDT';
+    var risk = null, reward = null;
+    if (sl !== null) {
+        var wrongSl = (side === 'Buy' ? sl >= entry : sl <= entry);
+        var cs = calcTradePL(side, entry, sl, size);
+        if (cs) {
+            risk = cs.net;
+            html += '<br><span style="color:#b3261e;">At SL (' + f(sl) + '): <strong>' + sgn(cs.net) + ' USDT</strong></span>' +
+                    (wrongSl ? ' <em>(SL is on the wrong side of entry)</em>' : '');
+        }
+    }
+    if (tp !== null) {
+        var wrongTp = (side === 'Buy' ? tp <= entry : tp >= entry);
+        var ct = calcTradePL(side, entry, tp, size);
+        if (ct) {
+            reward = ct.net;
+            html += '<br><span style="color:#075e3b;">At TP (' + f(tp) + '): <strong>' + sgn(ct.net) + ' USDT</strong></span>' +
+                    (wrongTp ? ' <em>(TP is on the wrong side of entry)</em>' : '');
+        }
+    }
+    if (risk !== null && reward !== null && risk < 0 && reward > 0) {
+        html += '<br>Risk : Reward = 1 : ' + (reward / Math.abs(risk)).toFixed(2);
+    }
+    if (exit !== null) {
+        var c = calcTradePL(side, entry, exit, size);
+        if (c) {
+            html += '<hr style="border:none; border-top:1px solid #ddd; margin:6px 0;">Result at exit (' + f(exit) + '): ' +
+                    '<strong style="color:' + (c.net >= 0 ? '#075e3b' : '#b3261e') + ';">' + sgn(c.net) + ' USDT</strong> (gross ' + sgn(c.gross) + ', fee -' + f(c.fee) + ')';
+        }
+    }
+    box.innerHTML = html;
 }
 
 function addTrade() {
@@ -1608,6 +1649,11 @@ function addTrade() {
     if (amount === null || !(amount > 0)) { alert('Please enter the trade size in USDT.'); return; }
     if (!(num('trEntry') > 0)) { alert('Please enter the entry price.'); return; }
     var calc = calcTradePL(sideV, num('trEntry'), num('trExit'), amount);
+    var slV = num('trSL'), tpV = num('trTP'), entryV = num('trEntry');
+    if (slV !== null && (sideV === 'Buy' ? slV >= entryV : slV <= entryV)) { alert('The stop-loss is on the wrong side of the entry price for a ' + sideV + '.'); return; }
+    if (tpV !== null && (sideV === 'Buy' ? tpV <= entryV : tpV >= entryV)) { alert('The take-profit is on the wrong side of the entry price for a ' + sideV + '.'); return; }
+    var slCalc = slV !== null ? calcTradePL(sideV, entryV, slV, amount) : null;
+    var tpCalc = tpV !== null ? calcTradePL(sideV, entryV, tpV, amount) : null;
 
     var trade = {
         tradeDate: date,
@@ -1619,6 +1665,10 @@ function addTrade() {
         feeUsdt: Math.round(amount * TRADE_FEE_RATE * 10000) / 10000,
         grossPLUsdt: calc ? calc.gross : null,
         profitLossUsdt: calc ? calc.net : null,
+        slPrice: slV,
+        tpPrice: tpV,
+        potentialLossUsdt: slCalc ? slCalc.net : null,
+        potentialProfitUsdt: tpCalc ? tpCalc.net : null,
         status: status,
         note: document.getElementById('trNote').value.trim(),
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -1630,6 +1680,8 @@ function addTrade() {
         '\nEntry: ' + fmtN(trade.entryPrice) + ' | Exit: ' + fmtN(trade.exitPrice) +
         '\nSize: ' + fmtN(amount) + ' USDT | Fee: ' + fmtN(trade.feeUsdt) + ' USDT' +
         (trade.profitLossUsdt !== null ? '\nNet P/L: ' + (trade.profitLossUsdt >= 0 ? '+' : '') + fmtN(trade.profitLossUsdt) + ' USDT' : '') +
+        (trade.slPrice !== null ? '\nSL: ' + fmtN(trade.slPrice) : '') +
+        (trade.tpPrice !== null ? '\nTP: ' + fmtN(trade.tpPrice) : '') +
         (trade.note ? '\n' + trade.note : '');
     waShareIfChecked('trWa', editId ? 'BuyMore4Africa Spot Trade (updated)' : 'BuyMore4Africa Spot Trade', tradeMsg);
     var save;
